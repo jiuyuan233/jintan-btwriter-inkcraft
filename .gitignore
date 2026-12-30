@@ -1,0 +1,27 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# ---- 运行时生成 ----
+fonts_report.csv
+*.log
+*.tmp
+_*.png
+!docs/images/*.png
+
+# ---- 转换出的字库（版权原因不入库）----
+*.hwfont
+*.gfont
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

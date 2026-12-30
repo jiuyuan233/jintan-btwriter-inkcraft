@@ -1,0 +1,80 @@
+"""一键安装：把金干 BtWriter 相关配置装进本机 InkCraft。
+
+做的事（全部可重复执行，幂等）：
+ 1. 找到 InkCraft 目录（--inkcraft / INKCRAFT_ROOT / 自动搜索）
+ 2. 把 config/jingan_btwriter.json 并入 config/default_profiles.json
+ 3. 写进 data/app.db 并设为当前机型
+ 4. 把 data/presets/gaozhi_15.json 复制到 InkCraft 的 data/presets/
+ 5. 检查 InkCraft Python 环境可用，并打印下一步
+
+用法:
+    python install_all.py [--inkcraft DIR]
+"""
+import argparse
+import shutil
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import inkcraft_env as E
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--inkcraft", default=None)
+    a = ap.parse_args()
+
+    print("=" * 60)
+    print("  金干 BtWriter - InkCraft 一键安装")
+    print("=" * 60)
+
+    root = E.find_inkcraft_root(a.inkcraft)
+    print("InkCraft 目录:", root)
+
+    # 1) 机型档案
+    print("\n[1/4] 合并机型档案...")
+    import _install_profile
+    sys.argv = ["_install_profile.py", "--inkcraft", str(root)]
+    _install_profile.main()
+
+    # 2) 写库并设为当前
+    print("\n[2/4] 写入数据库并设为当前机型...")
+    import _db_insert
+    sys.argv = ["_db_insert.py", "--inkcraft", str(root)]
+    _db_insert.main()
+
+    # 3) 排版模板
+    print("\n[3/4] 安装稿纸模板...")
+    src = E.pack_dir() / "data" / "presets" / "gaozhi_15.json"
+    dst = root / "data" / "presets" / "gaozhi_15.json"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    print("  已复制 ->", dst)
+
+    # 4) 环境自检
+    print("\n[4/4] 环境自检...")
+    try:
+        E.ensure_backend(root)
+        import inkcraft  # noqa: F401
+        from hwfont_sdk.reader import HwFontReader  # noqa: F401
+        print("  InkCraft Python 包: OK")
+    except Exception as e:
+        print("  !! InkCraft 环境不可用:", e)
+        print("     请先在 InkCraft 目录双击【安装Windows环境.bat】，再重新运行本安装。")
+        sys.exit(1)
+
+    fonts = list((root / "fonts").glob("*.hwfont"))
+    print(f"  已加载字库: {len(fonts)} 个")
+
+    print("\n" + "=" * 60)
+    print("安装完成。")
+    print("下一步：")
+    print("  1. 双击 InkCraft 目录里的【启动墨迹工坊.bat】")
+    print(f"  2. 浏览器打开后，机型选「金干 BtWriter」")
+    print("  3. 先在废纸上做：连接 -> 设为 0 点 -> 外框试跑")
+    print("如需更多字库样式，见 docs/字库与模板说明.md")
+    print("=" * 60)
+
+
+if __name__ == "__main__":
+    main()

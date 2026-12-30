@@ -1,0 +1,71 @@
+{
+  "profile_id": "jingan_btwriter_z",
+  "name": "金干 BtWriter · GRBL 步进Z（纸张左上角原点）",
+  "port": "auto",
+  "baud": 115200,
+  "pen": {
+    "mode": "z",
+    "servo_up": "M5",
+    "servo_down": "M3 S90",
+    "dwell_ms": 0,
+    "down_delay_ms": 0,
+    "up_delay_ms": 0,
+    "z_up_mm": 0.0,
+    "z_down_mm": 8.0,
+    "z_feed": 1200.0,
+    "laser_power": 1000,
+    "brush": {
+      "enabled": false,
+      "start_lift_mm": 0.3,
+      "end_lift_mm": 0.6,
+      "turn_press_mm": 0.15,
+      "ramp_mm": 1.5
+    }
+  },
+  "workspace_mm": {
+    "x": 290.0,
+    "y": 290.0
+  },
+  "pen_change_pos_mm": {
+    "x": 0.0,
+    "y": 0.0
+  },
+  "paper_change_pos_mm": {
+    "x": 0.0,
+    "y": 0.0
+  },
+  "origin": "top_left",
+  "x_axis": "right",
+  "y_axis": "down",
+  "swap_xy": false,
+  "invert_x": false,
+  "invert_y": false,
+  "offset_mm": {
+    "x": 0.0,
+    "y": 0.0
+  },
+  "rotation_deg": 0.0,
+  "feed_draw": 2500.0,
+  "feed_travel": 5000.0,
+  "jog_feed": 4000.0,
+  "z_jog_step_mm": 1.0,
+  "status_hz": 10.0,
+  "rx_buffer": 128,
+  "stream_mode": "char_count",
+  "auto_zero_on_start": false,
+  "sleep_after_job": false,
+  "legacy_grbl": false,
+  "start_gcode": "",
+  "end_gcode": "",
+  "macros": [],
+  "grbl_expected": {
+    "$100": 80.0,
+    "$101": 80.0,
+    "$102": 100.0,
+    "$110": 5000.0,
+    "$111": 5000.0,
+    "$112": 8000.0
+  },
+  "previous_steps": {},
+  "pen_offsets_mm": {}
+}
