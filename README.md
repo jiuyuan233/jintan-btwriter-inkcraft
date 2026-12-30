@@ -26,10 +26,10 @@
 ---
 
 ## 目录结构
-
 ```
 jintan-inkcraft-pack/
 ├── 一键安装.bat                  ← 双击把档案/模板装进本机 InkCraft
+├── requirements.txt             ← 单独使用本包工具时的依赖（numpy / pyserial）
 ├── 自检.bat                      ← 双击跑三项不连机器的自检
 ├── pack/
 │   ├── config/jingan_btwriter.json   机型档案（唯一真源）
