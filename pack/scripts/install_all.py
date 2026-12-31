@@ -16,6 +16,7 @@
 import argparse
 import datetime
 import filecmp
+import re
 import json
 import shutil
 import sys
@@ -137,10 +138,25 @@ def main() -> None:
     copy(pack / "data" / "presets" / "gaozhi_15.json", root / "data" / "presets" / "gaozhi_15.json")
     print("  已复制 ->", root / "data" / "presets" / "gaozhi_15.json")
 
-    # 4) 字库
+    # 4) 字库（先迁移历史遗留的控制字符文件名，避免新旧两份同时存在）
     print("\n[4/5] 安装字库...")
     font_dst = root / "fonts"
     font_dst.mkdir(parents=True, exist_ok=True)
+    ctrl = re.compile(r"[\x00-\x1f\x7f]")
+    migrated = 0
+    for old in sorted(font_dst.glob("*.hwfont")):
+        if not ctrl.search(old.name):
+            continue
+        clean = font_dst / ctrl.sub("", old.name)
+        if clean.exists():
+            old.unlink()
+            migrated += 1
+        else:
+            old.rename(clean)
+            migrated += 1
+    if migrated:
+        print(f"  迁移历史文件名 {migrated} 个（去掉控制字符）")
+
     copied = skipped = 0
     for f in files:
         if copy(f, font_dst / f.name):

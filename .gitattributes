@@ -1,0 +1,19 @@
+# 批处理必须是 CRLF + 纯 ASCII，否则 cmd 解析 goto/标签会出错
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Python / Markdown / JSON / YAML 用 LF 即可（Windows 上 Python 也能读）
+*.py   text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.tsv  text eol=lf
+*.csv  text eol=lf
+*.txt  text eol=lf
+*.html text eol=lf
+
+# 字库是二进制，不能让 git 做任何换行转换
+*.hwfont binary
+*.png    binary
+*.zip    binary

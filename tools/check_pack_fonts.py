@@ -80,8 +80,11 @@ def main() -> int:
 
     manifest = ROOT / "tests" / "font_manifest.tsv"
     expected_rows = 0
+    expected_names: set[str] = set()
     if manifest.exists():
-        expected_rows = sum(1 for line in manifest.read_text(encoding="utf-8").splitlines() if line.strip())
+        lines = [line for line in manifest.read_text(encoding="utf-8").splitlines() if line.strip()]
+        expected_rows = len(lines)
+        expected_names = {line.split("\t", 1)[0] for line in lines}
 
     bad = 0
     total_cjk = 0
@@ -105,6 +108,16 @@ def main() -> int:
     if expected_rows and expected_rows != len(files):
         print(f"[错误] 清单记录 {expected_rows} 套，实际 {len(files)} 套——请重新生成 tests/font_manifest.tsv")
         bad += 1
+    if expected_names:
+        actual_names = {f.name for f in files}
+        only_manifest = sorted(expected_names - actual_names)
+        only_disk = sorted(actual_names - expected_names)
+        if only_manifest:
+            print(f"[错误] 清单里有但文件缺失: {only_manifest[:8]}")
+            bad += 1
+        if only_disk:
+            print(f"[错误] 文件里有但清单没记录: {only_disk[:8]}")
+            bad += 1
 
     for need in ("STEM_Kai.hwfont", "STEM_Xing.hwfont"):
         path = FONTS / need
