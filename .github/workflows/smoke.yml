@@ -26,30 +26,38 @@ jobs:
 
       - name: Syntax check all scripts
         run: |
-          python -m py_compile pack/scripts/inkcraft_env.py
-          python -m py_compile pack/scripts/install_all.py
-          python -m py_compile pack/scripts/_install_profile.py
-          python -m py_compile pack/scripts/_db_insert.py
-          python -m py_compile pack/scripts/_adapt_check.py
-          python -m py_compile pack/scripts/_e2e_check.py
-          python -m py_compile pack/scripts/_consistency_check.py
-          python -m py_compile pack/scripts/font_report.py
-          python -m py_compile pack/scripts/convert_gfonts.py
-          python -m py_compile pack/scripts/gfont_to_hwfont.py
-          python -m py_compile pack/scripts/precheck.py
+          Get-ChildItem pack/scripts/*.py, tools/*.py | ForEach-Object { python -m py_compile $_.FullName }
 
       - name: Validate profile JSON loads with expected values
         run: |
-          python -c "import json;d=json.load(open('pack/config/jingan_btwriter.json',encoding='utf-8'));assert d['pen']['mode']=='z';assert d['origin']=='top_left';assert d['x_axis']=='right';assert d['y_axis']=='down';print('profile OK')"
+          python -c "import json;d=json.load(open('pack/config/jingan_btwriter.json',encoding='utf-8'));assert d['pen']['mode']=='z';assert d['origin']=='top_left';assert d['x_axis']=='right';assert d['y_axis']=='down';assert d['pen']['z_up_mm']==0.0 and d['pen']['z_down_mm']==8.0;print('profile OK')"
 
       - name: Validate preset JSON
         run: |
-          python -c "import json;d=json.load(open('pack/data/presets/gaozhi_15.json',encoding='utf-8'));t=d['config']['text'];assert t['line_spacing_mm']==14.0;assert t['chars_per_line']==26;assert t['lines_per_page']==15;print('preset OK')"
+          python -c "import json;d=json.load(open('pack/data/presets/gaozhi_15.json',encoding='utf-8'));c=d['config'];t=c['text'];m=c['page']['margins_mm'];assert t['line_spacing_mm']==14.0;assert t['chars_per_line']==26;assert t['lines_per_page']==15;assert (m['left'],m['right'],m['top'],m['bottom'])==(17.0,16.85,15.6,39.4);print('preset OK')"
+
+      - name: Preset math (156x210 body, 14mm pitch, 26x15 grid)
+        run: |
+          python -c "import json;c=json.load(open('pack/data/presets/gaozhi_15.json',encoding='utf-8'))['config'];m=c['page']['margins_mm'];w=190-m['left']-m['right'];h=265-m['top']-m['bottom'];assert abs(w-156.15)<1e-9 and abs(h-210.0)<1e-9;assert abs(h/15-14.0)<1e-9;assert abs((w-0.15)/26-6.0)<1e-9;print(f'body {w:.2f}x{h:.2f} mm, pitch {h/15:.3f} mm, cell {(w-0.15)/26:.3f} mm')"
+
+      - name: Bundled fonts integrity (stdlib only, 76 fonts)
+        run: python tools/check_pack_fonts.py
 
       - name: gfont parser self-test (synthetic zip, no real font)
         run: python tools/selftest_gfont.py
+
+      - name: Serial precheck self-test (simulated board, no serial port)
+        run: python tools/selftest_precheck.py
+
+      - name: Offline install smoke (fake InkCraft, Chinese path)
+        run: python tools/simulate_fresh.py
 
       - name: Consistency check (pack-only mode, no InkCraft installed)
         run: |
           python pack/scripts/_consistency_check.py --inkcraft "$env:RUNNER_TEMP\no-inkcraft"
         continue-on-error: false
+
+      - name: Formula catalog and sample text present
+        run: |
+          python -c "from pathlib import Path;rows=[l for l in Path('examples/公式库.txt').read_text(encoding='utf-8').splitlines() if l.strip()];assert len(rows)==36,[len(rows)];assert all(len(l.split('|'))==3 for l in rows);print('formula catalog OK: 36 entries')"
+          python -c "from pathlib import Path;assert Path('examples/公式速查.html').stat().st_size>4000;assert Path('docs/拿到机器先看.md').exists();print('offline docs OK')"

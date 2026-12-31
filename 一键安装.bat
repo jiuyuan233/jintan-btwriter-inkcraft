@@ -1,34 +1,25 @@
 @echo off
+setlocal DisableDelayedExpansion
 chcp 65001 >nul
-title JinGan BtWriter - InkCraft one-click install
 cd /d "%~dp0"
-
-echo ============================================
-echo   JinGan BtWriter - InkCraft install
-echo ============================================
-echo.
-
-set "INKROOT=%~1"
-if "%INKROOT%"=="" set "INKROOT=%INKCRAFT_ROOT%"
-
-REM Prefer the InkCraft venv python if present next to this script's parent
-set "PY="
-if exist "..\.venv\Scripts\python.exe" set "PY=..\.venv\Scripts\python.exe"
-if not defined PY if exist "%INKROOT%\.venv\Scripts\python.exe" set "PY=%INKROOT%\.venv\Scripts\python.exe"
-if not defined PY (
-    where py >nul 2>nul && set "PY=py"
-)
-if not defined PY (
-    echo [ERROR] Python not found. Install Python 3.10+ first.
-    pause
-    exit /b 1
-)
-
-echo Using: %PY%
-if not "%INKROOT%"=="" (
-    %PY% "pack\scripts\install_all.py" --inkcraft "%INKROOT%"
-) else (
-    %PY% "pack\scripts\install_all.py"
-)
-echo.
-pause
+set "PYTHONUTF8=1"
+set "APP=%INKCRAFT_ROOT%"
+if not "%~1"=="" set "APP=%~1"
+if /I "%~1"=="--inkcraft" set "APP=%~2"
+if not defined APP for %%D in ("..\inkcraft-windows" "inkcraft-windows" ".." "%USERPROFILE%\Documents\miyu\inkcraft-windows" "%USERPROFILE%\Downloads\inkcraft-windows" "%USERPROFILE%\Desktop\inkcraft-windows" "%USERPROFILE%\Documents\inkcraft-windows") do if not defined APP if exist "%%~fD\backend\inkcraft\__init__.py" set "APP=%%~fD"
+if not defined APP goto missing
+for %%D in ("%APP%") do set "APP=%%~fD"
+set "PY=%APP%\.venv\Scripts\python.exe"
+if not exist "%PY%" goto missing
+if not exist "%APP%\backend\inkcraft\__init__.py" goto missing
+"%PY%" -X utf8 "pack\scripts\install_all.py" --inkcraft "%APP%"
+if errorlevel 1 goto failed
+echo [OK] Offline checks complete. No printer commands sent.
+if not defined JG_NO_PAUSE pause
+exit /b 0
+:missing
+echo Install InkCraft 2.3 first. Drag its folder onto this BAT file.
+:failed
+echo [FAILED] Check the message above.
+if not defined JG_NO_PAUSE pause
+exit /b 1

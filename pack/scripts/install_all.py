@@ -10,7 +10,7 @@
 用法:
     python install_all.py [--inkcraft DIR]
 """
-import argparse
+import argparse, filecmp, tempfile, datetime
 import shutil
 import sys
 from pathlib import Path
@@ -31,6 +31,33 @@ def main():
     root = E.find_inkcraft_root(a.inkcraft)
     print("InkCraft 目录:", root)
 
+    E.ensure_backend(root)
+    from inkcraft.api.schemas import LayoutConfig
+    from inkcraft.core.db import Database
+    from hwfont_sdk.reader import HwFontReader
+    E.load_profile(root)
+    pack=E.pack_dir()
+    LayoutConfig(**E.read_json(pack/'data/presets/gaozhi_15.json')['config'])
+    files=list((pack.parent/'fonts').glob('*.hwfont'))
+    if len(files)<76 or not {'STEM_Xing.hwfont','STEM_Kai.hwfont'} <= {f.name for f in files}:
+        raise SystemExit('字库不完整，请检查解压目录')
+    backup=root/'data'/'btwriter-backups'/datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    def copy(src,dst):
+        if dst.exists():
+            if filecmp.cmp(src,dst,shallow=False):return False
+            bak=backup/dst.relative_to(root);bak.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(dst,bak)
+            print('保留旧版:',bak)
+        with tempfile.TemporaryDirectory(dir=dst.parent) as folder:
+            temp=Path(folder)/'pending.tmp';shutil.copy2(src,temp);temp.replace(dst)
+        return True
+    for f in files:
+        with HwFontReader(f) as reader:
+            if not reader.verify().ok:raise SystemExit('损坏的字库: '+f.name)
+        dst=root/'fonts'/f.name
+        if dst.exists() and not filecmp.cmp(f,dst,shallow=False):raise SystemExit('同名字库内容不同，未覆盖，请先备份并移出：'+str(dst))
+    (root/'data').mkdir(exist_ok=True)
+    for f in [pack/'scripts/precheck.py',*sorted((pack/'daily').glob('*.bat'))]:copy(f,root/f.name)
+    copy(pack/'config/jingan_btwriter.json',root/'config/jingan_btwriter.json')
     # 1) 机型档案
     print("\n[1/5] 合并机型档案...")
     import _install_profile
@@ -48,7 +75,7 @@ def main():
     src = E.pack_dir() / "data" / "presets" / "gaozhi_15.json"
     dst = root / "data" / "presets" / "gaozhi_15.json"
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dst)
+    copy(src,dst)
     print("  已复制 ->", dst)
 
     # 4) 字库
@@ -60,10 +87,10 @@ def main():
     if font_src.is_dir():
         for f in sorted(font_src.glob("*.hwfont")):
             target = font_dst / f.name
-            if target.exists() and target.stat().st_size == f.stat().st_size:
+            if target.exists() and filecmp.cmp(f,target,shallow=False):
                 skipped += 1
                 continue
-            shutil.copy2(f, target)
+            copy(f,target)
             copied += 1
     print(f"  字库：新增/更新 {copied} 套，跳过 {skipped} 套（已存在）")
 
@@ -80,7 +107,7 @@ def main():
         sys.exit(1)
 
     fonts = list((root / "fonts").glob("*.hwfont"))
-    print(f"  已加载字库: {len(fonts)} 个")
+    print(f"  字库文件数: {len(fonts)} 个")
 
     print("\n" + "=" * 60)
     print("安装完成。")

@@ -1,4 +1,4 @@
-"""端到端：构造一页中文笔画，用 InkCraft 真实编译器生成 G-code，
+"""端到端：构造一页模拟方框，用 InkCraft 真实编译器生成 G-code，
 检查坐标在工件区、Z 只有抬/落两档、越界会被拦截。
 
 用法:
@@ -29,7 +29,7 @@ def main():
     root = E.find_inkcraft_root(a.inkcraft)
     E.ensure_backend(root)
     from inkcraft.api.schemas import ComposedPage, StrokeItem, PageStats
-    from inkcraft.gcode.compiler import compile_page_gcode
+    from inkcraft.gcode.compiler import compile_page_gcode, WorkspaceBoundsError
 
     p = E.load_profile(root)
     PW, PH = 190.0, 265.0
@@ -60,7 +60,7 @@ def main():
     print(f"X {min(xs):.2f}..{max(xs):.2f}  Y {min(ys):.2f}..{max(ys):.2f}  Z={sorted(set(round(z,3) for z in zs))}")
     ok_x = min(xs) >= -0.01 and max(xs) <= p.workspace_mm.x + 0.01
     ok_y = min(ys) >= -0.01 and max(ys) <= p.workspace_mm.y + 0.01
-    ok_z = set(round(z, 3) for z in zs) <= {p.pen.z_up_mm, p.pen.z_down_mm}
+    ok_z = set(round(z, 3) for z in zs) == {p.pen.z_up_mm, p.pen.z_down_mm}
     print("坐标在工件区:", ok_x and ok_y, "| Z 仅抬/落:", ok_z)
 
     print("\n越界保护测试：")
@@ -70,7 +70,7 @@ def main():
     blocked = False
     try:
         compile_page_gcode(bad, p, validate_bounds=True)
-    except Exception as e:
+    except WorkspaceBoundsError as e:
         blocked = True
         print("  已拦截:", type(e).__name__)
     assert blocked, "越界未被拦截"

@@ -9,7 +9,7 @@
 用法:
     python _consistency_check.py [--inkcraft DIR]
 """
-import argparse
+import argparse,json,filecmp
 import sqlite3
 import sys
 from collections import Counter
@@ -55,8 +55,8 @@ def main():
     print(f"  pen: mode={pen['mode']} up={pen['z_up_mm']} down={pen['z_down_mm']}")
     if pen["mode"] != "z":
         fail.append("pen.mode 不是 z")
-    if not pen["z_up_mm"] < pen["z_down_mm"]:
-        fail.append("z_up 应小于 z_down")
+    if (pen["z_up_mm"],pen["z_down_mm"]) != (0,8):
+        fail.append("本机参考值应为 0/8")
 
     # 若找到 InkCraft，则核对三处一致性
     root = None
@@ -65,6 +65,13 @@ def main():
     except SystemExit:
         print("  (未找到 InkCraft 安装，跳过三处一致性检查)")
     if root:
+        for rel in ['config/jingan_btwriter.json','data/presets/gaozhi_15.json']:
+            if not (root/rel).exists() or E.read_json(root/rel)!=E.read_json(pack/rel):fail.append('缺少或不同: '+rel)
+        for src in [pack/'scripts/precheck.py',*list((pack/'daily').glob('*.bat')),*list((pack.parent/'fonts').glob('*.hwfont'))]:
+            dst=(root/'fonts' if src.suffix=='.hwfont' else root)/src.name
+            if not dst.exists() or not filecmp.cmp(src,dst,shallow=False):fail.append('文件内容不一致: '+str(dst))
+        for rel in ('config/default_profiles.json','data/app.db'):
+            if not (root/rel).exists():fail.append('缺少 '+rel)
         defs_path = root / "config" / "default_profiles.json"
         names = {prof_json["name"]}
         if defs_path.exists():
@@ -73,12 +80,13 @@ def main():
             if hit:
                 print("  default_profiles.json:", hit["name"])
                 names.add(hit["name"])
+                if hit!=prof_json or sum(p["profile_id"]==prof_json["profile_id"] for p in defs)!=1:fail.append("默认档案参数不一致或重复")
             else:
                 fail.append("default_profiles.json 里没有该档案")
         db_path = root / "data" / "app.db"
         if db_path.exists():
-            con = sqlite3.connect(db_path)
-            row = con.execute("SELECT name, is_active FROM machine_profiles WHERE profile_id=?",
+            con = sqlite3.connect(db_path.as_uri()+"?mode=ro",uri=True)
+            row = con.execute("SELECT name, is_active, config_json FROM machine_profiles WHERE profile_id=?",
                               (prof_json["profile_id"],)).fetchone()
             cnt = con.execute("PRAGMA integrity_check").fetchone()[0]
             rows = con.execute("SELECT profile_id, is_active FROM machine_profiles").fetchall()
@@ -86,6 +94,7 @@ def main():
             if row:
                 print("  app.db:", row[0], "| active=", row[1])
                 names.add(row[0])
+                if any(json.loads(row[2]).get(k)!=v for k,v in prof_json.items()):fail.append("数据库机型参数不一致")
                 if row[1] != 1:
                     fail.append("app.db 里该档案不是 active")
             else:
