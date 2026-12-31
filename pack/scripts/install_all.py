@@ -122,12 +122,15 @@ def main() -> None:
     sys.argv = ["_install_profile.py", "--inkcraft", str(root)]
     _install_profile.main()
 
-    # 2) 写库并设为当前
+    # 2) 写库并设为当前（需要真实 InkCraft 的 Database 类）
     print("\n[2/5] 写入数据库并设为当前机型...")
-    import _db_insert
+    if runtime_ok:
+        import _db_insert
 
-    sys.argv = ["_db_insert.py", "--inkcraft", str(root)]
-    _db_insert.main()
+        sys.argv = ["_db_insert.py", "--inkcraft", str(root)]
+        _db_insert.main()
+    else:
+        print("  跳过：当前目录没有可导入的 InkCraft（离线/冒烟测试），仅合并了 default_profiles.json")
 
     # 3) 排版模板
     print("\n[3/5] 安装稿纸模板...")
