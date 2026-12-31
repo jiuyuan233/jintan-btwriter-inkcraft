@@ -32,27 +32,43 @@ def main():
     print("InkCraft 目录:", root)
 
     # 1) 机型档案
-    print("\n[1/4] 合并机型档案...")
+    print("\n[1/5] 合并机型档案...")
     import _install_profile
     sys.argv = ["_install_profile.py", "--inkcraft", str(root)]
     _install_profile.main()
 
     # 2) 写库并设为当前
-    print("\n[2/4] 写入数据库并设为当前机型...")
+    print("\n[2/5] 写入数据库并设为当前机型...")
     import _db_insert
     sys.argv = ["_db_insert.py", "--inkcraft", str(root)]
     _db_insert.main()
 
     # 3) 排版模板
-    print("\n[3/4] 安装稿纸模板...")
+    print("\n[3/5] 安装稿纸模板...")
     src = E.pack_dir() / "data" / "presets" / "gaozhi_15.json"
     dst = root / "data" / "presets" / "gaozhi_15.json"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dst)
     print("  已复制 ->", dst)
 
-    # 4) 环境自检
-    print("\n[4/4] 环境自检...")
+    # 4) 字库
+    print("\n[4/5] 安装字库...")
+    font_src = E.pack_dir().parent / "fonts"
+    font_dst = root / "fonts"
+    font_dst.mkdir(parents=True, exist_ok=True)
+    copied = skipped = 0
+    if font_src.is_dir():
+        for f in sorted(font_src.glob("*.hwfont")):
+            target = font_dst / f.name
+            if target.exists() and target.stat().st_size == f.stat().st_size:
+                skipped += 1
+                continue
+            shutil.copy2(f, target)
+            copied += 1
+    print(f"  字库：新增/更新 {copied} 套，跳过 {skipped} 套（已存在）")
+
+    # 5) 环境自检
+    print("\n[5/5] 环境自检...")
     try:
         E.ensure_backend(root)
         import inkcraft  # noqa: F401

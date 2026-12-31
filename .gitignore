@@ -14,8 +14,9 @@ fonts_report.csv
 _*.png
 !docs/images/*.png
 
-# ---- 转换出的字库（版权原因不入库）----
-*.hwfont
+# ---- 字体 ----
+# 本仓库随包附带转换好的 .hwfont 字库（见 fonts/README.md）
+!.hwfont
 *.gfont
 
 # ---- 编辑器 / 系统 ----

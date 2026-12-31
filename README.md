@@ -21,7 +21,8 @@
 | 每次都要手调 `$1` | `precheck.py` + `书写前检查.bat / 用完散热.bat / 准备书写并启动.bat` |
 | 稿纸 15 行、行距 14mm 对不齐 | `gaozhi_15` 排版预设（190×265、每行 26 字、6mm 字、ruled 贴线） |
 | 纸印歪了 / 整页偏移 | 教你怎么用 InkCraft 的「套打对位」两点锚定（`docs/稿纸模板与行线锚定说明.md`） |
-| 奎享 `.gfont` 字库 InkCraft 读不了 | `convert_gfonts.py` 批量转成 `.hwfont`（已转 74 套，最多 10251 汉字） |
+| 奎享 `.gfont` 字库 InkCraft 读不了 | **随包 74 套已转换好的字库**（`fonts/`，最多 10251 汉字）+ `convert_gfonts.py` 可继续转 |
+| 不知道用哪个字体 | 详见 `fonts/README.md`（楷/行/连笔/明星体清单）；默认用田英章楷书 |
 
 ---
 
@@ -46,6 +47,7 @@ jintan-inkcraft-pack/
 │       ├── convert_gfonts.py         奎享 .gfont → InkCraft .hwfont
 │       ├── gfont_to_hwfont.py        转换核心（格式解析 + 坐标映射）
 │       └── precheck.py               读写 $1=255（保持 Z 电机）
+├── fonts/                        ← **74 套转换好的字库**（见 fonts/README.md）
 ├── docs/
 │   ├── 适配说明.md                   机型档案逐项依据
 │   ├── 落笔高度校准结果.md            z_down=8 怎么测出来的
@@ -90,7 +92,8 @@ jintan-inkcraft-pack/
 
 ## 字库：把奎享 `.gfont` 批量转进来
 
-InkCraft 原生**不读** `.gfont`。本仓库自带转换器：
+InkCraft 原生**不读** `.gfont`。**本仓库已附带 74 套转换好的字库**（`fonts/*.hwfont`，最多 10251 汉字），
+`一键安装.bat` 会自动复制进 InkCraft。如果你还有别的 `.gfont` 想加，用自带转换器：
 
 ```powershell
 # 单个文件
