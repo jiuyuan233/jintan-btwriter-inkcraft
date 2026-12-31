@@ -4,6 +4,7 @@
 用法: python tools/simulate_fresh.py [--keep]
 """
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,9 @@ PY = sys.executable
 
 def run(desc, args):
     print(f"\n--- {desc} ---")
-    r = subprocess.run([PY] + args, cwd=str(REPO), capture_output=True, text=True, encoding="utf-8")
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    r = subprocess.run([PY] + args, cwd=str(REPO), capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", env=env)
     out = (r.stdout or "") + (r.stderr or "")
     print(out.strip()[:2000])
     return r.returncode
@@ -36,11 +39,11 @@ def main():
     (tmp / "fonts").mkdir()
     print("假 InkCraft 目录:", tmp)
 
-    rc = run("install_all", ["pack/scripts/install_all.py", "--inkcraft", str(tmp)])
+    rc = run("install_all", ["pack/scripts/install_all.py", "--inkcraft", str(tmp), "--no-runtime-check"])
     ok_install = rc == 0
 
-    # install_all 第4步需要 import inkcraft，这里会失败（假目录没有真包），属预期
-    print("\n(说明：假目录没有真实 InkCraft Python 包，install_all 的环境自检会失败——这是预期的)")
+    assert ok_install, "install_all 失败"
+    print("\n(假目录没有真实 InkCraft 包，因此用 --no-runtime-check 只验证文件安装)")
 
     # 检查档案是否已合并
     import json
