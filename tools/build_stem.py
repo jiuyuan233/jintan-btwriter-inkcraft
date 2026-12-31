@@ -12,6 +12,9 @@ custom['∉']=custom['⊂']+[[(180,500),(756,500)],[(308,887),(688,100)]]
 for key,y in [('⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾',60),('₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎',535)]:
  for a,b in zip(key,'0123456789+-=()'): custom[a]=(b,y)
 if __name__=='__main__':
+ output=ROOT/'build'/'stem'
+ output.mkdir(parents=True,exist_ok=True)
+ if any(output.glob('*.hwfont')): raise SystemExit('请先移走 build/stem 内的旧生成文件')
  with ExitStack() as es:
   def load(p):return es.enter_context(R(next(F.glob(p+'*.hwfont'))))
   sym=load('如果梦'); regular=load('陈墨白_补写'); sources=[load('田英章'),regular]; shared=set(SYMS+''.join(custom)+'。，、；：（）！？【】《》“”'+''.join(chr(i) for i in range(33,127)))
@@ -32,4 +35,4 @@ if __name__=='__main__':
     w.finalize()
     with R(path) as rr:
      assert rr.verify().ok and not shared-rr.charset();print(fn,len(rr.charset()),len(rr.charset()-base.charset()),rr.meta.coverage)
-    path.replace(F/path.name)
+    path.rename(output/path.name)

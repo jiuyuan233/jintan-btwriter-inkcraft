@@ -1,7 +1,7 @@
 """金干 BtWriter 书写前检查（默认只读）。
 
-precheck.py [--port COM4] [--fix | --cool]
---fix 保持 Z 电机通电（$1=255）；--cool 用完散热（$1=25）。
+precheck.py [--port COM4] [--view | --fix | --cool]
+--fix 保持步进驱动使能（$1=255）；--cool 用完散热（$1=25）。
 退出码：0 目标已确认，1 只读检查发现未就绪，2 参数、串口或设备核验失败。
 """
 from __future__ import annotations
@@ -46,7 +46,7 @@ def get_setting(settings_text: str, code: str) -> str | None:
 
 
 def check_settings(settings: str) -> int:
-    if get_setting(settings, '$32') not in (None, '0'):
+    if get_setting(settings, '$32') != '0':
         raise ValueError('激光模式 $32 必须为 0')
     for code, expected in STEPS.items():
         value = get_setting(settings, code) or ''

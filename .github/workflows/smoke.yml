@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   smoke:
     runs-on: windows-latest
@@ -26,7 +29,7 @@ jobs:
 
       - name: Syntax check all scripts
         run: |
-          Get-ChildItem pack/scripts/*.py, tools/*.py | ForEach-Object { python -m py_compile $_.FullName }
+          python -m compileall -q pack/scripts tools
 
       - name: Validate profile JSON loads with expected values
         run: |
@@ -41,7 +44,7 @@ jobs:
           python -c "import json;c=json.load(open('pack/data/presets/gaozhi_15.json',encoding='utf-8'))['config'];m=c['page']['margins_mm'];w=190-m['left']-m['right'];h=265-m['top']-m['bottom'];assert abs(w-156.15)<1e-9 and abs(h-210.0)<1e-9;assert abs(h/15-14.0)<1e-9;assert abs((w-0.15)/26-6.0)<1e-9;print(f'body {w:.2f}x{h:.2f} mm, pitch {h/15:.3f} mm, cell {(w-0.15)/26:.3f} mm')"
 
       - name: Bundled fonts integrity (stdlib only, 76 fonts)
-        run: python tools/check_pack_fonts.py
+        run: python tools/check_pack_fonts.py --pack-only
 
       - name: gfont parser self-test (synthetic zip, no real font)
         run: python tools/selftest_gfont.py
@@ -49,15 +52,53 @@ jobs:
       - name: Serial precheck self-test (simulated board, no serial port)
         run: python tools/selftest_precheck.py
 
-      - name: Offline install smoke (fake InkCraft, Chinese path)
+      - name: Missing runtime, font collision and rollback (temporary directory)
         run: python tools/simulate_fresh.py
 
       - name: Consistency check (pack-only mode, no InkCraft installed)
         run: |
-          python pack/scripts/_consistency_check.py --inkcraft "$env:RUNNER_TEMP\no-inkcraft"
+          python pack/scripts/_consistency_check.py --pack-only
         continue-on-error: false
+
+      - name: Reject missing files, wrong paths and altered fonts
+        run: python tools/selftest_integrity.py
 
       - name: Formula catalog and sample text present
         run: |
           python -c "from pathlib import Path;rows=[l for l in Path('examples/公式库.txt').read_text(encoding='utf-8').splitlines() if l.strip()];assert len(rows)==36,[len(rows)];assert all(len(l.split('|'))==3 for l in rows);print('formula catalog OK: 36 entries')"
           python -c "from pathlib import Path;assert Path('examples/公式速查.html').stat().st_size>4000;assert Path('docs/拿到机器先看.md').exists();print('offline docs OK')"
+  release:
+    needs: smoke
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build from the verified tag
+        run: python3 tools/build_release.py "$GITHUB_REF_NAME" "$RUNNER_TEMP/dist"
+      - name: Publish the ZIP and its SHA-256 together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME · 金干 BtWriter 理科增强版" --notes-file RELEASE.md "$RUNNER_TEMP"/dist/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+      - name: Clarify historical v1.1.0 download and hardware notes
+        if: github.ref == 'refs/tags/v1.1.1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/previous.md" <<'EOF'
+          ## v1.1.0 历史版
+
+          **建议使用 [v1.1.1 修复版](https://github.com/jiuyuan233/jintan-btwriter-inkcraft/releases/tag/v1.1.1)**。本历史标签的源码对应 `4a1e37a`，后补的 ZIP 附件对应 `638b710`。两者的字体文件名、迁移脚本和校验方式有差异。保留原标签与附件供追溯。请勿用旧安装器处理自制或重名字库。
+
+          适配包需要 InkCraft 2.3.0，包含 76 套字库、15 行模板和 36 条公式。新版才包含自动迁移的 Windows 快照与默认字体补丁。原理科排版和两点套打经过离线检查，未进行整页实机验收。
+
+          `书写前检查.bat` 和 `准备书写并启动.bat` 都调用 `--fix`，必要时写入 `$1=255`，`用完散热.bat` 必要时写入 `$1=25`。只读请用 `仅查看设备参数.bat`。设 XY 零会先执行 `G0 Z0`，再执行 `G92 X0 Y0`，不重设 Z。Z0/Z8 为当时机器的参考值，请先核实实际笔位并用废纸小样复核。
+          EOF
+          gh release edit v1.1.0 --notes-file "$RUNNER_TEMP/previous.md"

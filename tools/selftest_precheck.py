@@ -104,7 +104,7 @@ class Precheck(unittest.TestCase):
                      '[MSG:Mode=BT:Name=BtWriter]\nok\n', ID.replace('ok', 'error:1')]:
             self.check('--fix', 2, Board(info=info))
         for old, new in [('80.000', '800'), ('=80\r', '=80.0001\r'), ('100.000', '1000'),
-                         ('$1=25', ''), ('$1=25', '$1=255\n$1=25'), ('$32=0', '$32=1'),
+                         ('$1=25', ''), ('$1=25', '$1=255\n$1=25'), ('$32=0', '$32=1'), ('$32=0', ''),
                          ('100.000', 'nan'), ('ok', '')]:
             with self.subTest(new=new):
                 self.check('--fix', 2, Board(settings=SET.replace(old, new)))

@@ -1,115 +1,175 @@
-"""把文件名里夹带的控制字符（0x7F/DEL 等）清理掉，并把引用同步改掉。
+"""清理 fonts/*.hwfont 文件名中的控制字符，并同步引用。
 
-背景：随包 5 套「熊仔字体」的原始文件名开头带一个 0x7F 控制字符（来自奎享 .gfont）。
-这种文件名会让 ZIP 解压、网盘同步、Git 跨平台 checkout 出问题：
-  - 部分解压工具直接拒绝或静默改名为 `_熊仔字体1.hwfont`
-  - Windows 资源管理器里显示为空白方块
-  - 与文档/清单里写的名字对不上
+部分原始字库名开头带 0x7F（DEL），会影响解压、同步和跨平台 checkout。
+仅更新确实要改名的字库；任何重名冲突都会取消整个计划。
 
-本工具：把 fonts/ 下这类文件重命名为去掉控制字符的名字，并同步
-font_report.csv、tests/font_manifest.tsv、docs/字库清单.md 里的引用。
-
-用法：
     python tools/normalize_font_names.py [--apply]
-不加 --apply 时只打印计划。
+
+默认只打印计划。
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import io
+import os
+from pathlib import Path, PureWindowsPath
 import re
-from pathlib import Path
+import sys
+import tempfile
+import unicodedata
 
 ROOT = Path(__file__).resolve().parent.parent
-FONTS = ROOT / "fonts"
-# 只清理「文件名里」的控制字符；绝不能碰 \n \r \t（否则会把整份 Markdown 压成一行）
-CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-CTRL_IN_NAME = re.compile(r"[\x00-\x1f\x7f]")  # 文件名里连 \t\n 也不允许
+FONTS = ROOT / 'fonts'
 
 
-def bad_names() -> list[Path]:
-    return sorted(p for p in FONTS.glob("*.hwfont") if CTRL_IN_NAME.search(p.name))
+def name_key(name: str) -> str:
+    return unicodedata.normalize('NFC', name).casefold()
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--apply", action="store_true")
-    a = ap.parse_args()
-
-    targets = bad_names()
-    if not targets:
-        print("没有需要清理的文件名。")
-        return 0
-
-    mapping: dict[str, str] = {}
-    for p in targets:
-        clean = CTRL_IN_NAME.sub("", p.name)
-        if (FONTS / clean).exists():
-            print(f"[跳过] 目标已存在：{clean}")
+def plan() -> dict[str, str]:
+    files = sorted(FONTS.iterdir())
+    occupied = {name_key(p.name) for p in files}
+    mapping = {}
+    for p in files:
+        if p.suffix.lower() != '.hwfont':
             continue
+        stem = ''.join(c for c in p.stem if unicodedata.category(c) not in {'Cc', 'Cf', 'Zl', 'Zp'})
+        if stem == p.stem:
+            continue
+        clean = stem + p.suffix
+        if (not stem.strip(' .') or PureWindowsPath(clean).is_reserved()
+                or any(c in '<>:"/\\|?*' for c in stem) or not p.is_file() or p.is_symlink()):
+            raise ValueError(f'文件名或文件类型无效：{p.name!r}')
+        if name_key(clean) in occupied or (FONTS / clean).exists():
+            raise ValueError(f'改名冲突：{p.name!r} -> {clean!r}')
+        occupied.add(name_key(clean))
         mapping[p.name] = clean
-        print(f"{p.name!r}  ->  {clean!r}")
+    return mapping
 
-    if not a.apply:
-        print(f"\n共 {len(mapping)} 个待重命名（未执行，加 --apply 才会改）。")
-        return 0
 
+def fix_csv(raw: str, mapping: dict[str, str]) -> str:
+    # 按 CSV 记录读首列，只改该字段；保留 BOM、引用方式、嵌入换行和原始行尾。
+    stream = io.StringIO(raw, newline='')
+    rows = csv.reader(stream, strict=True)
+    result = []
+    start = 0
+    for row in rows:
+        end = stream.tell()
+        record = raw[start:end]
+        if row and row[0] in mapping:
+            old = row[0]
+            new = mapping[old]
+            if record.startswith('"'):
+                old = '"' + old.replace('"', '""') + '"'
+                new = '"' + new.replace('"', '""') + '"'
+            if not record.startswith(old):
+                raise ValueError('无法确认 CSV 文件名字段')
+            record = new + record[len(old):]
+        result.append(record)
+        start = end
+    return ''.join(result)
+
+
+def fix_tsv(raw: str, mapping: dict[str, str]) -> str:
+    def replace(match):
+        name = match.group(0)
+        return mapping.get(name, name)
+    return re.sub(r'^[^\t\r\n]+(?=\t)', replace, raw, flags=re.MULTILINE)
+
+
+def fix_md(raw: str, mapping: dict[str, str]) -> str:
+    # 清单中的字库名通常不含扩展名。绝不对全篇删除控制字符或跨行替换。
+    names = {}
     for old, new in mapping.items():
-        src, dst = FONTS / old, FONTS / new
-        if dst.exists():
-            print(f"[跳过] {new} 已存在")
-            continue
-        src.rename(dst)
-        print(f"[改名] {old!r} -> {new}")
+        if '\n' not in old and '\r' not in old and '\t' not in old:
+            names[old] = new
+            names[Path(old).stem] = Path(new).stem
+    if not names:
+        return raw
+    pattern = '|'.join(re.escape(s) for s in sorted(names, key=len, reverse=True))
+    return re.sub(r'(?<!\w)(?:' + pattern + r')(?!\w)', lambda m: names[m.group()], raw)
 
-    # 同步引用：只替换「文件名字段」里的控制字符，不动别的
-    def fix_text_file(path: Path, transform) -> None:
+
+def changes(mapping):
+    for path, transform in (
+        (FONTS / 'font_report.csv', fix_csv),
+        (ROOT / 'tests' / 'font_manifest.tsv', fix_tsv),
+        (ROOT / 'docs' / '字库清单.md', fix_md),
+        (FONTS / 'README.md', fix_md),
+    ):
         if not path.exists():
-            return
-        raw = path.read_text(encoding="utf-8")
-        new = transform(raw)
-        if new != raw:
-            path.write_text(new, encoding="utf-8")
-            print("已更新", path.relative_to(ROOT))
+            continue
+        if path.is_symlink():
+            raise ValueError(f'拒绝更新符号链接：{path}')
+        raw = path.read_bytes()
+        text = raw.decode('utf-8')
+        bom = '\ufeff' if text.startswith('\ufeff') else ''
+        updated = bom + transform(text[len(bom):], mapping)
+        if text != updated:
+            yield path, raw, updated.encode('utf-8')
 
-    # CSV：第一列是文件名
-    def fix_csv(raw: str) -> str:
-        rows = list(csv.reader(io.StringIO(raw)))
-        if not rows:
-            return raw
-        for row in rows[1:]:
-            if row:
-                row[0] = CTRL_IN_NAME.sub("", row[0])
-        buf = io.StringIO()
-        csv.writer(buf, lineterminator="\n").writerows(rows)
-        return buf.getvalue()
 
-    fix_text_file(ROOT / "fonts" / "font_report.csv", fix_csv)
+def move(src: Path, dst: Path) -> None:
+    if os.name == 'nt':
+        src.rename(dst)  # Windows: 目标若已存在则失败
+    else:
+        os.link(src, dst)  # POSIX 的 rename 会覆盖后来出现的目标
+        src.unlink()
 
-    # TSV：第一列
-    def fix_tsv(raw: str) -> str:
-        out = []
-        for line in raw.splitlines():
-            if "\t" in line:
-                name, rest = line.split("\t", 1)
-                out.append(CTRL_IN_NAME.sub("", name) + "\t" + rest)
-            else:
-                out.append(line)
-        return "\n".join(out) + ("\n" if raw.endswith("\n") else "")
 
-    fix_text_file(ROOT / "tests" / "font_manifest.tsv", fix_tsv)
+def replace_file(path: Path, data: bytes) -> None:
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write(data)
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
 
-    # Markdown 表格里出现的字库名
-    def fix_md(raw: str) -> str:
-        return CTRL.sub("", raw)
 
-    for p in [ROOT / "docs" / "字库清单.md", ROOT / "fonts" / "README.md"]:
-        fix_text_file(p, fix_md)
+def apply(mapping):
+    updates = list(changes(mapping))  # 改名前先确认所有引用文件都可读、可解析
+    renamed = []
+    written = []
+    try:
+        for old, new in mapping.items():
+            move(FONTS / old, FONTS / new)
+            renamed.append((old, new))
+        for path, raw, updated in updates:
+            if path.read_bytes() != raw:
+                raise ValueError(f'引用文件已被其他程序修改：{path}')
+            replace_file(path, updated)
+            written.append((path, raw))
+    except BaseException:
+        for path, raw in reversed(written):
+            replace_file(path, raw)
+        for old, new in reversed(renamed):
+            move(FONTS / new, FONTS / old)
+        raise
 
-    print("\n完成。请重新运行：python tools/check_pack_fonts.py")
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--apply', action='store_true')
+    args = ap.parse_args(argv)
+    try:
+        mapping = plan()
+        if not mapping:
+            print('没有需要清理的文件名。')
+            return 0
+        for old, new in mapping.items():
+            print(f'{old!r} -> {new!r}')
+        if not args.apply:
+            print(f'共 {len(mapping)} 个待重命名（未执行，加 --apply 才会改）。')
+            return 0
+        apply(mapping)
+    except (OSError, ValueError, csv.Error) as exc:
+        print(f'[错误] {exc}', file=sys.stderr)
+        return 1
+    print('完成。请重新运行：python tools/check_pack_fonts.py')
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     raise SystemExit(main())

@@ -8,14 +8,14 @@
 3. 常见安装位置：%USERPROFILE%\\Documents\\miyu\\inkcraft-windows 等
 """
 from __future__ import annotations
-import json, os, sys
+import json, os, sys, tempfile
 from pathlib import Path
 
 CANDIDATE_NAMES = ("inkcraft-windows", "InkCraft", "inkcraft")
 
 
 def _looks_like_inkcraft(p: Path) -> bool:
-    return (p / "backend" / "inkcraft").is_dir() and (p / ".venv").is_dir()
+    return (p / "backend" / "inkcraft" / "__init__.py").is_file() and (p / ".venv").is_dir()
 
 
 def find_inkcraft_root(explicit: str | None = None) -> Path:
@@ -53,8 +53,9 @@ def find_inkcraft_root(explicit: str | None = None) -> Path:
 
 def ensure_backend(root: Path) -> None:
     b = str(root / "backend")
-    if b not in sys.path:
-        sys.path.insert(0, b)
+    if b in sys.path:
+        sys.path.remove(b)
+    sys.path.insert(0, b)
 
 
 def read_json(path: Path):
@@ -62,7 +63,11 @@ def read_json(path: Path):
 
 
 def write_json(path: Path, data) -> None:
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        tmp = Path(folder) / 'pending.json'
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(path)
 
 
 def pack_dir() -> Path:

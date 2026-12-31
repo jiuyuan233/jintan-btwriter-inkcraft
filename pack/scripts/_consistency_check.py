@@ -1,119 +1,113 @@
-"""一致性自检（不连机器、不上纸）。
-
-检查：
- A. pack 里的关键文件是否齐全
- B. 档案名在 json / InkCraft default_profiles.json / app.db 三处是否一致（若已安装）
- C. 关键参数是否为预期值
- D. app.db 有无重复行、是否只有一个 active
-
-用法:
-    python _consistency_check.py [--inkcraft DIR]
-"""
-import argparse,json,filecmp
+"""一致性自检（不连机器、不上纸）。默认同时检查安装；--pack-only 仅检查发布包。"""
+import json
 import sqlite3
 import sys
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(SCRIPTS.parents[1] / "tools"))
 import inkcraft_env as E
+from check_pack_fonts import FONT_COUNT, installation_from_args, verify_fonts
 
-EXPECT = {"origin": "top_left", "x_axis": "right", "y_axis": "down"}
+PROFILE = "config/jingan_btwriter.json"
+PRESET = "data/presets/gaozhi_15.json"
+EXPECT = {"profile_id": "jingan_btwriter_z", "origin": "top_left", "x_axis": "right", "y_axis": "down"}
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--inkcraft", default=None)
-    a = ap.parse_args()
+def check_pack(pack: Path) -> dict:
+    required = [PROFILE, PRESET, "scripts/convert_gfonts.py", "scripts/gfont_to_hwfont.py",
+                "scripts/precheck.py", "daily/仅查看设备参数.bat", "daily/书写前检查.bat",
+                "daily/用完散热.bat", "daily/准备书写并启动.bat"]
+    for rel in required:
+        if not (pack / rel).is_file():
+            raise ValueError(f"缺少 {pack / rel}")
 
-    fail = []
-    pack = E.pack_dir()
+    profile = E.read_json(pack / PROFILE)
+    for key, value in EXPECT.items():
+        if profile[key] != value:
+            raise ValueError(f"{PROFILE}: {key} 应为 {value}")
+    pen = profile["pen"]
+    if (pen["mode"], pen["z_up_mm"], pen["z_down_mm"]) != ("z", 0, 8):
+        raise ValueError(f"{PROFILE}: 应为 Z 轴抬笔 0 / 落笔 8 mm")
+    text = E.read_json(pack / PRESET)["config"]["text"]
+    if (text["line_spacing_mm"], text["chars_per_line"], text["lines_per_page"]) != (14, 26, 15):
+        raise ValueError(f"{PRESET}: 应为 14 mm 行距、每行 26 字、每页 15 行")
+    print(f"[OK] 随包文件、档案与模板：{profile['name']}")
+    return profile
 
-    print("=== A. pack 文件齐全性 ===")
-    required = [
-        pack / "config" / "jingan_btwriter.json",
-        pack / "data" / "presets" / "gaozhi_15.json",
-        pack / "scripts" / "convert_gfonts.py",
-        pack / "scripts" / "gfont_to_hwfont.py",
-        pack / "scripts" / "precheck.py",
-    ]
-    for f in required:
-        ok = f.exists()
-        print(f"  {f.relative_to(pack)}  存在={ok}")
-        if not ok:
-            fail.append(f"缺少 {f}")
 
-    print("\n=== B/C. 档案名字与关键参数 ===")
-    prof_json = E.read_json(pack / "config" / "jingan_btwriter.json")
-    print("  档案名:", prof_json["name"])
-    for k, v in EXPECT.items():
-        got = prof_json[k]
-        print(f"  {k} = {got}（期望 {v}）")
-        if got != v:
-            fail.append(f"{k} 不是 {v}")
-    pen = prof_json["pen"]
-    print(f"  pen: mode={pen['mode']} up={pen['z_up_mm']} down={pen['z_down_mm']}")
-    if pen["mode"] != "z":
-        fail.append("pen.mode 不是 z")
-    if (pen["z_up_mm"],pen["z_down_mm"]) != (0,8):
-        fail.append("本机参考值应为 0/8")
+def check_installation(pack: Path, root: Path, profile: dict) -> None:
+    for rel in (PROFILE, PRESET):
+        if E.read_json(root / rel) != E.read_json(pack / rel):
+            raise ValueError(f"内容不一致：{root / rel}")
+    for src in [pack / "scripts/precheck.py", *sorted((pack / "daily").glob("*.bat"))]:
+        dst = root / src.name
+        if dst.read_bytes() != src.read_bytes():
+            raise ValueError(f"内容不一致：{dst}")
 
-    # 若找到 InkCraft，则核对三处一致性
-    root = None
+    defaults = E.read_json(root / "config/default_profiles.json")
+    if not isinstance(defaults, list) or not all(isinstance(p, dict) for p in defaults):
+        raise ValueError("default_profiles.json 格式错误")
+    matches = [p for p in defaults if p.get("profile_id") == profile["profile_id"]]
+    if matches != [profile]:
+        raise ValueError("default_profiles.json 中目标机型缺失、重复或参数不一致")
+
+    db = root / "data/app.db"
+    if not db.is_file():
+        raise ValueError(f"缺少 {db}")
+    with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as con:
+        if con.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+            raise ValueError("app.db integrity_check 未通过")
+        rows = con.execute("SELECT profile_id, is_active FROM machine_profiles").fetchall()
+        duplicates = [key for key, n in Counter(r[0] for r in rows).items() if n > 1]
+        if duplicates:
+            raise ValueError(f"app.db 重复档案：{duplicates}")
+        if [key for key, active in rows if active == 1] != [profile["profile_id"]]:
+            raise ValueError("app.db 中目标机型应为唯一 active 档案")
+        name, config = con.execute(
+            "SELECT name, config_json FROM machine_profiles WHERE profile_id=?",
+            (profile["profile_id"],),
+        ).fetchone()
+    params = json.loads(config)
+    if name != profile["name"] or not isinstance(params, dict) or any(
+        k not in params or params[k] != v for k, v in profile.items()
+    ):
+        raise ValueError("app.db 中机型名称或参数不一致")
+    if not (root/'backend/inkcraft/__init__.py').is_file():
+        raise ValueError('InkCraft 后端不完整')
+    else:
+        import registry_patch
+        raw = (root / registry_patch.FILE).read_bytes()
+        if registry_patch.patched_registry(raw) != raw:
+            raise ValueError('Windows 适配补丁未安装')
+        for rel in ('pack/scripts/precheck.py','pack/scripts/stem_check.py','tools/check_pack_fonts.py','tests/font_manifest.tsv'):
+            source=pack.parent / rel
+            target=root / 'btwriter-pack' / rel
+            if source.read_bytes().replace(b'\r\n',b'\n') != target.read_bytes().replace(b'\r\n',b'\n'):
+                raise ValueError(f'安装的自检工具不同：{rel}')
+    print(f"[OK] 已安装文件、默认档案与 app.db：{root}（共 {len(rows)} 个档案）")
+
+
+def main() -> int:
     try:
-        root = E.find_inkcraft_root(a.inkcraft)
-    except SystemExit:
-        print("  (未找到 InkCraft 安装，跳过三处一致性检查)")
-    if root:
-        for rel in ['config/jingan_btwriter.json','data/presets/gaozhi_15.json']:
-            if not (root/rel).exists() or E.read_json(root/rel)!=E.read_json(pack/rel):fail.append('缺少或不同: '+rel)
-        for src in [pack/'scripts/precheck.py',*list((pack/'daily').glob('*.bat')),*list((pack.parent/'fonts').glob('*.hwfont'))]:
-            dst=(root/'fonts' if src.suffix=='.hwfont' else root)/src.name
-            if not dst.exists() or not filecmp.cmp(src,dst,shallow=False):fail.append('文件内容不一致: '+str(dst))
-        for rel in ('config/default_profiles.json','data/app.db'):
-            if not (root/rel).exists():fail.append('缺少 '+rel)
-        defs_path = root / "config" / "default_profiles.json"
-        names = {prof_json["name"]}
-        if defs_path.exists():
-            defs = E.read_json(defs_path)
-            hit = next((x for x in defs if x.get("profile_id") == prof_json["profile_id"]), None)
-            if hit:
-                print("  default_profiles.json:", hit["name"])
-                names.add(hit["name"])
-                if hit!=prof_json or sum(p["profile_id"]==prof_json["profile_id"] for p in defs)!=1:fail.append("默认档案参数不一致或重复")
-            else:
-                fail.append("default_profiles.json 里没有该档案")
-        db_path = root / "data" / "app.db"
-        if db_path.exists():
-            con = sqlite3.connect(db_path.as_uri()+"?mode=ro",uri=True)
-            row = con.execute("SELECT name, is_active, config_json FROM machine_profiles WHERE profile_id=?",
-                              (prof_json["profile_id"],)).fetchone()
-            cnt = con.execute("PRAGMA integrity_check").fetchone()[0]
-            rows = con.execute("SELECT profile_id, is_active FROM machine_profiles").fetchall()
-            con.close()
-            if row:
-                print("  app.db:", row[0], "| active=", row[1])
-                names.add(row[0])
-                if any(json.loads(row[2]).get(k)!=v for k,v in prof_json.items()):fail.append("数据库机型参数不一致")
-                if row[1] != 1:
-                    fail.append("app.db 里该档案不是 active")
-            else:
-                fail.append("app.db 里没有该档案")
-            print("  app.db integrity:", cnt)
-            dup = [k for k, v in Counter(r[0] for r in rows).items() if v > 1]
-            print("  档案数:", len(rows), "| 重复:", dup or "无")
-            if cnt != "ok":
-                fail.append("app.db integrity 非 ok")
-            if dup:
-                fail.append(f"app.db 重复档案: {dup}")
-            if sum(1 for r in rows if r[1] == 1) != 1:
-                fail.append("active 档案不是恰好 1 个")
-        if len(names) != 1:
-            fail.append(f"档案名不一致: {names}")
-
-    print("\n" + ("全部通过" if not fail else "存在问题:\n  - " + "\n  - ".join(fail)))
-    sys.exit(0 if not fail else 1)
+        installed = installation_from_args()
+        pack = E.pack_dir()
+        profile = check_pack(pack)
+        verify_fonts(pack.parent, installed)
+        print(f"[OK] {FONT_COUNT} 套字库与清单一致")
+        if installed is None:
+            print("发布包校验通过（--pack-only，未检查安装）")
+        else:
+            check_installation(pack, installed, profile)
+            print("全部通过")
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, sqlite3.Error) as exc:
+        print(f"[错误] {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

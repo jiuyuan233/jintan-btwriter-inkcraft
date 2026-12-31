@@ -29,6 +29,7 @@ def main():
     if not fonts:
         raise SystemExit(f"{root / 'fonts'} 里没有 .hwfont")
 
+    failed = 0
     rows = []
     print(f"{'字库':44s} {'汉字':>6} {'总字形':>7} {'笔画数':>7} {'异常':>5}")
     print("-" * 78)
@@ -72,12 +73,15 @@ def main():
                 })
                 print(f"{f.name[:44]:44s} {cjk:6d} {meta.glyph_count:7d} {total_strokes:7d} {bad:5d}")
         except Exception as e:
+            failed += 1
             print(f"{f.name[:44]:44s}  \t读取失败: {e}")
 
     ok = sum(1 for r in rows if r["verify_ok"])
     print("-" * 78)
     print(f"共 {len(rows)} 个字库，校验通过 {ok} 个。")
 
+    if failed or ok != len(rows) or not rows:
+        raise SystemExit("未读到有效字库或有字库未通过校验，未覆盖原报表。")
     if a.csv:
         with open(a.csv, "w", newline="", encoding="utf-8-sig") as fp:
             w = csv.DictWriter(fp, fieldnames=list(rows[0].keys()) if rows else [])

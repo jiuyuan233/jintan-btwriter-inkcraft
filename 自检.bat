@@ -3,10 +3,13 @@ setlocal DisableDelayedExpansion
 chcp 65001 >nul
 cd /d "%~dp0"
 set "PYTHONUTF8=1"
+set "PYTHONOPTIMIZE="
+set "PYTHONDONTWRITEBYTECODE=1"
 set "APP=%INKCRAFT_ROOT%"
 if not "%~1"=="" set "APP=%~1"
 if /I "%~1"=="--inkcraft" set "APP=%~2"
-if not defined APP for %%D in ("..\inkcraft-windows" "inkcraft-windows" ".." "%USERPROFILE%\Documents\miyu\inkcraft-windows" "%USERPROFILE%\Downloads\inkcraft-windows" "%USERPROFILE%\Desktop\inkcraft-windows" "%USERPROFILE%\Documents\inkcraft-windows") do if not defined APP if exist "%%~fD\backend\inkcraft\__init__.py" set "APP=%%~fD"
+if /I "%~1"=="--inkcraft" if "%~2"=="" goto missing
+if not defined APP for %%D in ("..\inkcraft-windows" "inkcraft-windows" ".." "%USERPROFILE%\Documents\miyu\inkcraft-windows" "%USERPROFILE%\Downloads\inkcraft-windows" "%USERPROFILE%\Desktop\inkcraft-windows" "%USERPROFILE%\Documents\inkcraft-windows") do if not defined APP if exist "%%~fD\.venv\Scripts\python.exe" if exist "%%~fD\backend\inkcraft\__init__.py" set "APP=%%~fD"
 if not defined APP goto missing
 for %%D in ("%APP%") do set "APP=%%~fD"
 set "PY=%APP%\.venv\Scripts\python.exe"

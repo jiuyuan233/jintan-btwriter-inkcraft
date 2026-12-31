@@ -16,7 +16,10 @@ _*.png
 
 # ---- 字体 ----
 # 本仓库随包附带转换好的 .hwfont 字库（见 fonts/README.md）
-!.hwfont
+/build/
+*.bak
+*.zip
+*.zip.sha256
 *.gfont
 
 # ---- 编辑器 / 系统 ----

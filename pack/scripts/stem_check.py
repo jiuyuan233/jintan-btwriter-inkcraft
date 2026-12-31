@@ -1,6 +1,9 @@
 from pathlib import Path
 import argparse,json,re,sys
 import inkcraft_env as E
+
+if not __debug__:
+    raise SystemExit("请关闭 Python 优化模式再运行自检，以免断言失效。")
 from collections import Counter
 base=E.pack_dir().parent
 ap=argparse.ArgumentParser();ap.add_argument('--inkcraft');ap.add_argument('--preview',type=Path);ap.add_argument('--installed',action='store_true');args=ap.parse_args()

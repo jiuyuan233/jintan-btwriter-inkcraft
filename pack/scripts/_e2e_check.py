@@ -12,6 +12,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import inkcraft_env as E
 
+if not __debug__:
+    raise SystemExit("请关闭 Python 优化模式再运行自检，以免断言失效。")
+
 
 def box(cx, cy, size=5.0):
     h = size / 2
