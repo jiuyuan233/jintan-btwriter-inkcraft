@@ -12,7 +12,7 @@ from install_all import apply, font_plan, sha
 
 def main():
     with tempfile.TemporaryDirectory(prefix='模拟 安装 ') as td:
-        app = Path(td)
+        app = Path(td).resolve()
         for sub in ['backend/inkcraft', 'fonts', '.venv', 'config']:
             (app/sub).mkdir(parents=True)
         marker=app/'backend/inkcraft/__init__.py'
