@@ -45,7 +45,8 @@ def check_installation(pack: Path, root: Path, profile: dict) -> None:
             raise ValueError(f"内容不一致：{root / rel}")
     for src in [pack / "scripts/precheck.py", *sorted((pack / "daily").glob("*.bat"))]:
         dst = root / src.name
-        if dst.read_bytes() != src.read_bytes():
+        # Source ZIP and Windows checkouts can differ solely by CRLF/LF.
+        if dst.read_bytes().replace(b"\r\n",b"\n") != src.read_bytes().replace(b"\r\n",b"\n"):
             raise ValueError(f"内容不一致：{dst}")
 
     defaults = E.read_json(root / "config/default_profiles.json")

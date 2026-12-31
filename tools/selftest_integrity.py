@@ -134,6 +134,13 @@ def main() -> None:
         cli(repo, app, "--pack-only", "--inkcraft", str(app), success=False)
         cli(repo, app, success=True)
         cli(repo, invalid, "--inkcraft", str(app), success=True)
+        installed = app / 'precheck.py'
+        original = installed.read_bytes()
+        installed.write_bytes(original.replace(b'\r\n',b'\n').replace(b'\n',b'\r\n'))
+        cli(repo, app, success=True, checks=CHECKS[1:])
+        installed.write_bytes(original + b'changed')
+        cli(repo, app, success=False, checks=CHECKS[1:])
+        installed.write_bytes(original)
         tools = app / "btwriter-pack"
         cli(tools, app, success=True)
         cli(tools, app, "--pack-only", success=False)
